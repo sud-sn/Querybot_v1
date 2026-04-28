@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Billing — {{ client.client_name or client.account_id[:16] }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Billing &amp; Usage</h1>
+  <p><a href="/admin/clients/{{ client.account_id }}">← {{ client.client_name or client.account_id[:16] }}</a></p>
+</div>
+
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;flex-wrap:wrap;gap:.75rem">
+  <form method="get" style="display:flex;gap:.5rem;align-items:center">
+    <label style="font-size:13px;font-weight:600;color:var(--gray-700)">Month:</label>
+    <input type="month" name="month" value="{{ month }}"
+      style="padding:6px 10px;border:1px solid var(--gray-300);border-radius:6px;font-size:13px">
+    <button type="submit" class="btn btn-secondary btn-sm">Filter</button>
+    {% if month %}<a href="?" class="btn btn-secondary btn-sm">Current month</a>{% endif %}
+  </form>
+  <a href="/admin/clients/{{ client.account_id }}/billing/export.csv"
+     class="btn btn-success btn-sm">
+    Download CSV report
+  </a>
+</div>
+
+<!-- Summary metrics -->
+<div class="metrics">
+  <div class="metric">
+    <div class="metric-label">Total queries</div>
+    <div class="metric-value">{{ stats.total or 0 }}</div>
+  </div>
+  <div class="metric">
+    <div class="metric-label">Successful</div>
+    <div class="metric-value" style="color:var(--green)">{{ stats.succeeded or 0 }}</div>
+  </div>
+  <div class="metric">
+    <div class="metric-label">Failed</div>
+    <div class="metric-value" style="color:var(--red)">{{ (stats.total or 0) - (stats.succeeded or 0) }}</div>
+  </div>
+  <div class="metric">
+    <div class="metric-label">Tokens in</div>
+    <div class="metric-value" style="font-size:16px">{{ "{:,}".format(stats.total_tokens_in or 0) }}</div>
+  </div>
+  <div class="metric">
+    <div class="metric-label">Tokens out</div>
+    <div class="metric-value" style="font-size:16px">{{ "{:,}".format(stats.total_tokens_out or 0) }}</div>
+  </div>
+  <div class="metric">
+    <div class="metric-label">Total cost (USD)</div>
+    <div class="metric-value" style="color:var(--blue)">${{ "%.4f"|format(stats.total_cost_usd or 0) }}</div>
+  </div>
+</div>
+
+<!-- LLM cost reference -->
+<div class="card">
+  <div class="card-header"><h2>LLM cost rates (USD per 1M tokens)</h2></div>
+  <table class="table">
+    <tr><th>Model</th><th>Input (per 1M)</th><th>Output (per 1M)</th></tr>
+    {% for model, rates in cost_rates.items() %}
+    <tr>
+      <td style="font-family:monospace;font-size:12px">{{ model }}</td>
+      <td>${{ rates.in }}</td>
+      <td>${{ rates.out }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<!-- Daily breakdown -->
+{% if breakdown %}
+<div class="card">
+  <div class="card-header"><h2>Daily breakdown (current month)</h2></div>
+  <table class="table">
+    <tr><th>Date</th><th>Queries</th><th>Successful</th><th>Tokens in</th><th>Tokens out</th><th>Cost (USD)</th></tr>
+    {% for row in breakdown %}
+    <tr>
+      <td style="font-weight:600">{{ row.date }}</td>
+      <td>{{ row.total_queries }}</td>
+      <td style="color:var(--green)">{{ row.successful }}</td>
+      <td style="font-size:12px">{{ "{:,}".format(row.tokens_in or 0) }}</td>
+      <td style="font-size:12px">{{ "{:,}".format(row.tokens_out or 0) }}</td>
+      <td style="color:var(--blue)">${{ "%.4f"|format(row.cost_usd or 0) }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}
+<div class="card">
+  <div class="card-body" style="color:var(--gray-500);text-align:center;padding:2rem">
+    No queries recorded for this period.
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

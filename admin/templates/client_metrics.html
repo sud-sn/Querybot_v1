@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% block title %}Metric Registry — {{ client.client_name }}{% endblock %}
+{% block head %}
+<style>
+.metric-card{border:1px solid var(--border);border-radius:var(--radius);
+  overflow:hidden;margin-bottom:1rem;background:var(--surface);box-shadow:var(--shadow)}
+.metric-card-header{padding:.75rem 1rem;background:var(--surface-2);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between}
+.metric-card-body{padding:1rem}
+.sql-preview{font-family:monospace;font-size:11px;background:var(--surface-2);
+  border:1px solid var(--border);border-radius:var(--radius-sm);padding:.625rem .875rem;
+  white-space:pre-wrap;word-break:break-all;color:var(--text-soft);margin-top:.5rem}
+.syn-pill{display:inline-block;background:var(--blue-light);color:var(--blue);
+  font-size:10px;font-weight:600;padding:2px 8px;border-radius:4px;
+  margin:2px;font-family:monospace}
+</style>
+{% endblock %}
+{% block content %}
+
+<div style="display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:1.25rem;flex-wrap:wrap;gap:.75rem">
+  <div>
+    <a href="/admin/clients/{{ client.account_id }}"
+      style="color:var(--gray-500);font-size:13px">
+      ← {{ client.client_name or client.account_id[:16] }}
+    </a>
+    <h1 style="font-size:20px;font-weight:700;margin-top:4px">Metric Registry</h1>
+    <p style="font-size:13px;color:var(--gray-500)">
+      Define key business metrics so common questions bypass the LLM entirely —
+      guaranteed correct every time.
+    </p>
+  </div>
+  <form method="post"
+    action="/admin/clients/{{ client.account_id }}/metrics/harvest">
+    <button type="submit" class="btn btn-secondary btn-sm">
+      🔄 Harvest query log
+    </button>
+  </form>
+</div>
+
+{% if saved %}<div class="alert alert-success">Saved successfully.</div>{% endif %}
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+
+<div class="alert alert-info">
+  <div>
+    <strong>How this works:</strong> When a user asks a question, the bot checks
+    their message against all metric synonyms first. If a match is found, the
+    stored SQL runs directly — no LLM call, no hallucination risk.<br>
+    <strong>Harvest query log</strong> pulls successful queries from usage history
+    into the validated examples store for few-shot LLM grounding.
+  </div>
+</div>
+
+<!-- Create metric -->
+<div class="card">
+  <div class="card-header"><h2>Add new metric</h2></div>
+  <div class="card-body">
+    <form method="post"
+      action="/admin/clients/{{ client.account_id }}/metrics/create">
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Metric name *</label>
+          <input type="text" name="name" required
+            placeholder="e.g. total_revenue, active_employees">
+        </div>
+        <div class="form-group">
+          <label>Synonyms (comma separated)</label>
+          <input type="text" name="synonyms"
+            placeholder="e.g. revenue, income, total sales, earnings">
+          <p class="form-note">
+            Any of these words in a user question will trigger this metric.
+          </p>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>SQL template * — exact SQL to run</label>
+        <textarea name="sql_template" rows="3" required
+          placeholder="e.g. SELECT SUM(revenue_column) AS TOTAL_REVENUE FROM your_fact_table WHERE status_column = 'Active'"
+          style="font-family:monospace;font-size:12px"></textarea>
+        <p class="form-note">
+          Use your database's exact table and column names.
+          Test this SQL in your DB tool first.
+        </p>
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <input type="text" name="description"
+          placeholder="What this metric represents — shown in admin only">
+      </div>
+      <button type="submit" class="btn btn-primary">Add metric</button>
+    </form>
+  </div>
+</div>
+
+<!-- Existing metrics -->
+{% if metrics %}
+<h2 style="font-size:14px;font-weight:700;margin-bottom:.875rem">
+  Defined metrics ({{ metrics|length }})
+</h2>
+{% for m in metrics %}
+<div class="metric-card">
+  <div class="metric-card-header">
+    <div>
+      <span style="font-weight:700;font-size:14px">{{ m.name }}</span>
+      {% if m.description %}
+      <span style="color:var(--gray-500);font-size:12px;margin-left:.5rem">
+        — {{ m.description }}
+      </span>
+      {% endif %}
+      {% if not m.is_active %}
+      <span class="badge badge-gray" style="margin-left:.5rem">Inactive</span>
+      {% endif %}
+    </div>
+    <div style="display:flex;gap:.5rem">
+      <form method="post"
+        action="/admin/clients/{{ client.account_id }}/metrics/{{ m.id }}/delete"
+        style="display:inline"
+        onsubmit="return confirm('Delete metric {{ m.name }}?')">
+        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+      </form>
+    </div>
+  </div>
+  <div class="metric-card-body">
+    <div style="margin-bottom:.5rem">
+      <span style="font-size:11px;font-weight:700;color:var(--gray-500);
+        text-transform:uppercase;letter-spacing:.05em">Triggers on:</span>
+      <div style="margin-top:4px">
+        {% for syn in m.synonyms.split(',') %}
+        {% if syn.strip() %}
+        <span class="syn-pill">{{ syn.strip() }}</span>
+        {% endif %}
+        {% endfor %}
+        <span class="syn-pill" style="background:var(--green-light);color:var(--green)">
+          {{ m.name }}
+        </span>
+      </div>
+    </div>
+    <div class="sql-preview">{{ m.sql_template }}</div>
+
+    <!-- Inline edit form -->
+    <details style="margin-top:.875rem">
+      <summary style="font-size:12px;color:var(--blue);cursor:pointer;
+        font-weight:600">Edit metric</summary>
+      <form method="post"
+        action="/admin/clients/{{ client.account_id }}/metrics/{{ m.id }}/update"
+        style="margin-top:.75rem">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Metric name</label>
+            <input type="text" name="name" value="{{ m.name }}" required>
+          </div>
+          <div class="form-group">
+            <label>Synonyms</label>
+            <input type="text" name="synonyms" value="{{ m.synonyms }}">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>SQL template</label>
+          <textarea name="sql_template" rows="2" required
+            style="font-family:monospace;font-size:12px">{{ m.sql_template }}</textarea>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Description</label>
+            <input type="text" name="description" value="{{ m.description or '' }}">
+          </div>
+          <div class="form-group">
+            <label>Status</label>
+            <select name="is_active">
+              <option value="1" {% if m.is_active %}selected{% endif %}>Active</option>
+              <option value="0" {% if not m.is_active %}selected{% endif %}>Inactive</option>
+            </select>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">Save changes</button>
+      </form>
+    </details>
+  </div>
+</div>
+{% endfor %}
+{% else %}
+<div class="card">
+  <div class="card-body" style="text-align:center;padding:2.5rem;
+    color:var(--gray-500)">
+    <div style="font-size:32px;margin-bottom:1rem">📐</div>
+    <p>No metrics defined yet.</p>
+    <p style="font-size:12px;margin-top:.5rem">
+      Start with your most common queries — total revenue, active count,
+      top customers. These will answer instantly without any LLM call.
+    </p>
+  </div>
+</div>
+{% endif %}
+
+<!-- How metrics help -->
+<div class="card" style="margin-top:1rem">
+  <div class="card-header"><h2>Example metrics to define</h2></div>
+  <div class="card-body" style="font-size:12px;color:var(--gray-700);line-height:1.8">
+    <table class="table" style="font-size:12px">
+      <tr>
+        <th>Metric name</th>
+        <th>Synonyms</th>
+        <th>What it guarantees</th>
+      </tr>
+      <tr>
+        <td><code>total_revenue</code></td>
+        <td>revenue, income, sales, earnings, total charge</td>
+        <td>Always uses your exact revenue column — never hallucinates generic column names</td>
+      </tr>
+      <tr>
+        <td><code>active_records</code></td>
+        <td>active records, active count, current active, live records</td>
+        <td>Always uses correct FILL_STATUS filter</td>
+      </tr>
+      <tr>
+        <td><code>total_patients</code></td>
+        <td>patient count, how many patients, total patients</td>
+        <td>Guaranteed correct COUNT from your customer/member table</td>
+      </tr>
+    </table>
+  </div>
+</div>
+{% endblock %}
